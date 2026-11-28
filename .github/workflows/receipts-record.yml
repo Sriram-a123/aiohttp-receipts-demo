@@ -38,13 +38,14 @@ on:
 
 permissions:
   contents: read
+  actions: read # to read the merged pull request's Receipts run (step 10's record of misses)
 
 concurrency:
   group: receipts-record
   cancel-in-progress: false
 
 env:
-  RECEIPTS_SOURCE: git+https://github.com/Sriram-a123/receipts@23e7d0b2e9a783f51b539870dabc065e032753a3
+  RECEIPTS_SOURCE: git+https://github.com/Sriram-a123/receipts@007fe80957747b606039966611d1c26fc41649f0
 
 jobs:
   record:
@@ -85,12 +86,16 @@ jobs:
           key: receipts-record-${{ github.sha }}
           restore-keys: receipts-record-
 
-      - name: Build the record (test map, history, packages)
+      - name: Build the record (test map, history, packages, record of misses)
         run: |
           receipts record --coverage .coverage --junit junit.xml --root . \
             --package-prefix aiohttp/ --commit "$GITHUB_SHA" \
             --history-in record/history.json --packages packages.txt --out record-new
+          receipts ledger --previous record --out record-new --junit junit.xml \
+            --commit "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY"
           rm -rf record && mv record-new record
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - name: Save the record for pull requests to use
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
