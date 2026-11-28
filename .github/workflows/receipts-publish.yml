@@ -38,7 +38,7 @@ permissions:
   pull-requests: write
 
 env:
-  RECEIPTS_SOURCE: git+https://github.com/Sriram-a123/receipts@007fe80957747b606039966611d1c26fc41649f0
+  RECEIPTS_SOURCE: git+https://github.com/Sriram-a123/receipts@101812cc3d5ad3a3428886db863947ffbeea7ec4
   GITLEAKS_VERSION: "8.30.1"
   GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
 
