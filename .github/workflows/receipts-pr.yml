@@ -12,7 +12,9 @@
 #   5. TRIAL PERIOD: then runs every test, so that a test Receipts left out but
 #      that the change broke (a miss) can be found. Nothing is skipped for the
 #      project while it is in its trial period.
-#   6. Keeps everything as the run's artifact "receipts-run", which the later
+#   6. `receipts misses`: confirms each left-out test that failed in the full run
+#      (fails again on the new code, passes on the old) as a miss (step 10).
+#   7. Keeps everything as the run's artifact "receipts-run", which the later
 #      steps and the posting job read.
 #
 # WHY this particular way
@@ -41,7 +43,7 @@ concurrency:
   cancel-in-progress: true # a newer push replaces the older run
 
 env:
-  RECEIPTS_SOURCE: git+https://github.com/Sriram-a123/receipts@e60c38e121b60362bd9e241513cd3bd6d4ee04f3
+  RECEIPTS_SOURCE: git+https://github.com/Sriram-a123/receipts@23e7d0b2e9a783f51b539870dabc065e032753a3
 
 jobs:
   run:
@@ -98,14 +100,27 @@ jobs:
         run: receipts investigate --run-dir receipts-out --record record
 
       - name: Trial period, run every test as well, to find misses (network off)
+        # When step 3 already chose every test, the chosen run WAS the full run: it is reused
+        # instead of run twice (the first comments on the copy showed the repeat costs ~3 minutes).
         run: |
           set +e
+          if grep -q '"everything": true' receipts-out/choice.json; then
+            cp receipts-out/chosen.xml receipts-out/full.xml
+            grep chosen_seconds receipts-out/timings.txt | sed 's/chosen_/full_/' >> receipts-out/timings.txt
+            echo "every test was chosen: the chosen run is the full run"
+            exit 0
+          fi
           start=$(date +%s)
           receipts box pytest -- --junitxml=receipts-out/full.xml
           echo "full_exit_code=$?" >> receipts-out/timings.txt
           echo "full_seconds=$(( $(date +%s) - start ))" >> receipts-out/timings.txt
           rm -f .coverage
           cat receipts-out/timings.txt
+
+      - name: Count misses (step 10, trial period)
+        # Every left-out test that failed in the full run is rerun on the new code and run on
+        # the old code; only one that fails again AND passes on the old code is a miss.
+        run: receipts misses --run-dir receipts-out
 
       - name: Keep the run's files for the later steps
         if: always()
