@@ -260,6 +260,7 @@ class StreamResponse(
         self, value: int | float | datetime.datetime | str | None
     ) -> None:
         if value is None:
+            # No value: remove the header entirely.
             self._headers.pop(hdrs.LAST_MODIFIED, None)
         elif isinstance(value, (int, float)):
             self._headers[hdrs.LAST_MODIFIED] = time.strftime(
