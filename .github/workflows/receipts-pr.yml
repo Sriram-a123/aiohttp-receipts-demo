@@ -56,7 +56,7 @@ concurrency:
   cancel-in-progress: true # a newer push replaces the older run
 
 env:
-  RECEIPTS_SOURCE: git+https://github.com/Sriram-a123/receipts@85505861c2cb2561c2ad1edcaf19bdc7b3956cad
+  RECEIPTS_SOURCE: git+https://github.com/Sriram-a123/receipts@a1832721f4f76c482b900a6df9ec9824eb93ac86
 
 jobs:
   run:
