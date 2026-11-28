@@ -33,8 +33,14 @@
 #     root can read any file; and test_static_route_user_home was skipped,
 #     because it only runs when the code sits inside the user's home folder.
 #     Not running as root is also safer for a box that runs other people's code.
-#   - The tools' cache goes to /tmp inside the container (UV_CACHE_DIR),
-#     because the home folder seen inside the container is not writable.
+#   - The home folder inside the container is a fresh, empty, writable
+#     in-memory folder (--tmpfs) at the runner's home path, owned by the
+#     runner's user; the checkout is mounted inside it. Why: in the third box
+#     check (run 46151202509) 4 proxy tests errored with "Permission denied:
+#     '/home/runner/.proxy'", because their helper (proxy.py) writes to the
+#     home folder, which was not writable. Mounting the runner's REAL home was
+#     rejected: the box must not see anything of the runner's own files.
+#   - The tools' cache goes to /tmp inside the container (UV_CACHE_DIR).
 #   - No secrets are passed in, the checkout keeps no GitHub token, and the
 #     job can only read the repository.
 #   - The image is pinned by its exact digest, recorded by run 46150727347
@@ -85,7 +91,7 @@ jobs:
       - name: Install the test dependencies (network on, no secrets)
         run: |
           docker run --rm --user "$(id -u):$(id -g)" \
-            -v "$PWD:$PWD" -w "$PWD" -e HOME="$HOME" -e UV_CACHE_DIR=/tmp/uv-cache \
+            --tmpfs "$HOME:uid=$(id -u),gid=$(id -g),mode=0755" -v "$PWD:$PWD" -w "$PWD" -e HOME="$HOME" -e UV_CACHE_DIR=/tmp/uv-cache \
             -e AIOHTTP_NO_EXTENSIONS=Y -e UV_LINK_MODE=copy \
             "$BOX_IMAGE" bash -c '
               uv venv .venv &&
@@ -101,7 +107,7 @@ jobs:
           start=$(date +%s)
           set +e
           docker run --rm --network none --user "$(id -u):$(id -g)" \
-            -v "$PWD:$PWD" -w "$PWD" -e HOME="$HOME" \
+            --tmpfs "$HOME:uid=$(id -u),gid=$(id -g),mode=0755" -v "$PWD:$PWD" -w "$PWD" -e HOME="$HOME" \
             -e AIOHTTP_NO_EXTENSIONS=Y \
             "$BOX_IMAGE" bash -c '
               . .venv/bin/activate &&
