@@ -1,0 +1,97 @@
+# Receipts setup check: run every aiohttp test once, inside the sealed box.
+#
+# WHAT this does
+#   Installs aiohttp's test dependencies, then runs aiohttp's whole test suite
+#   inside a container that has NO network and NO secrets (the "sealed box").
+#   It saves three files as the run's artifact:
+#     - junit.xml        : pass / fail / skip for every single test
+#     - .coverage        : which lines each test ran (aiohttp's own settings
+#                          already ask for this with --cov-context=test)
+#     - box-digest.txt   : the exact image the box used, so it can be pinned
+#
+# WHY it exists
+#   Every later Receipts step runs tests in this same box. Before trusting the
+#   box, its results must match aiohttp's own checks for the same commit
+#   (1290e69: all of aiohttp's checks passed there). If the box changed the
+#   results, for example because a test needs the internet, we must know now.
+#
+# WHY this particular way
+#   - Two separate container runs: the first installs packages WITH network
+#     (it has to download them), the second runs the tests with
+#     "--network none", so no test and no pull-request code can reach the
+#     internet. aiohttp's own CI also blocks the internet for its tests.
+#   - The packages go into /work/.venv, inside the checked-out folder, so the
+#     second container sees what the first one installed.
+#   - Same settings as aiohttp's own test job: pure-Python mode
+#     (AIOHTTP_NO_EXTENSIONS=Y), Python 3.13, and the same pytest marker
+#     filter "-m 'not dev_mode and not autobahn'".
+#   - No secrets are passed in, the checkout keeps no GitHub token, and the
+#     job can only read the repository.
+#   - The image is named by tag for this first run; the run records its exact
+#     digest so that the next change pins it by digest.
+#
+# EXAMPLE of reading the result
+#   Download the "box-check" artifact, open junit.xml, and compare its totals
+#   with the last line of aiohttp's own "Test (3.13, Y, ...)" job for 1290e69.
+
+name: receipts-box-check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  BOX_IMAGE: ghcr.io/astral-sh/uv:python3.13-bookworm-slim
+
+jobs:
+  full-run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out the code, keeping no GitHub token
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Pull the box image and record its exact digest
+        run: |
+          docker pull "$BOX_IMAGE"
+          docker inspect --format '{{index .RepoDigests 0}}' "$BOX_IMAGE" | tee box-digest.txt
+
+      - name: Install the test dependencies (network on, no secrets)
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work \
+            -e AIOHTTP_NO_EXTENSIONS=Y -e UV_LINK_MODE=copy \
+            "$BOX_IMAGE" bash -c '
+              uv venv /work/.venv &&
+              . /work/.venv/bin/activate &&
+              uv pip install -r requirements/test.in -c requirements/test.txt &&
+              uv pip install -e .'
+
+      - name: Run every test in the box (network off)
+        # The job must still save its files when tests fail, so a failing
+        # suite does not stop the next step; the totals are read from junit.xml.
+        continue-on-error: true
+        run: |
+          start=$(date +%s)
+          docker run --rm --network none -v "$PWD:/work" -w /work \
+            -e AIOHTTP_NO_EXTENSIONS=Y \
+            "$BOX_IMAGE" bash -c '
+              . /work/.venv/bin/activate &&
+              pytest --junitxml=junit.xml -m "not dev_mode and not autobahn"'
+          echo "seconds=$(( $(date +%s) - start ))" | tee duration.txt
+
+      - name: Save the results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: box-check
+          path: |
+            junit.xml
+            .coverage
+            box-digest.txt
+            duration.txt
+          include-hidden-files: true
+          if-no-files-found: warn
