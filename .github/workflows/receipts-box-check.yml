@@ -50,10 +50,20 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - name: Check out the code, keeping no GitHub token
+      - name: Check out the code and the llhttp submodule, keeping no GitHub token
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # aiohttp's setup.py refuses to install from a git checkout unless its
+          # vendor/llhttp submodule (a C HTTP parser kept in its own repository)
+          # is present: it stops with "Install submodules when building from git
+          # clone". This happened on the first box check (run 46150303178).
+          # Fetching the submodule is what aiohttp's own message asks for. The
+          # rejected alternatives were a fake vendor/llhttp/README.md (a trick
+          # that hides the check) and AIOHTTP_USE_SYSTEM_DEPS (it then needs a
+          # system libllhttp). The tests still run in pure-Python mode, so the
+          # parser's C code is fetched but not compiled.
+          submodules: true
 
       - name: Pull the box image and record its exact digest
         run: |
