@@ -261,10 +261,6 @@ class StreamResponse(
     ) -> None:
         if value is None:
             self._headers.pop(hdrs.LAST_MODIFIED, None)
-        elif isinstance(value, (int, float)):
-            self._headers[hdrs.LAST_MODIFIED] = time.strftime(
-                "%a, %d %b %Y %H:%M:%S GMT", time.gmtime(math.ceil(value))
-            )
         elif isinstance(value, datetime.datetime):
             if value.utcoffset() is None:
                 warnings.warn(
