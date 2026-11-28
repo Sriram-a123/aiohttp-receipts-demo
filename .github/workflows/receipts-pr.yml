@@ -1,0 +1,109 @@
+# Receipts' run job: steps 2, 3 and 4 on every pull request (no AI, no secrets).
+#
+# WHAT this does
+#   1. Restores the newest record of the main code (step 1's test map and
+#      history), saved in GitHub's cache by receipts-record.yml.
+#   2. `receipts choose`: finds what the pull request changed and chooses the
+#      tests to run, each with its reason (steps 2 and 3).
+#   3. Runs the chosen tests inside the sealed box, with coverage per test
+#      (step 4), and times the run.
+#   4. TRIAL PERIOD: then runs every test, so that a test Receipts left out but
+#      that the change broke (a miss) can be found. Nothing is skipped for the
+#      project while it is in its trial period.
+#   5. Keeps everything as the run's artifact "receipts-run", which the later
+#      steps and the posting job read.
+#
+# WHY this particular way
+#   - This job runs the pull request's code, so it holds no secrets, its token
+#     can only read, the checkout keeps no token, and all of the pull
+#     request's code runs inside the box (no network while tests run).
+#   - The cache of the main branch is readable from pull-request runs, so the
+#     record is found by its key without any extra permission. The record of
+#     the pull request's own base commit is tried first, then the newest one.
+#   - The full history is checked out (fetch-depth 0), because step 2 compares
+#     the pull request with the commit the record was made from, which may be
+#     older than the pull request's own starting point.
+#   - Test failures do not stop the job: they are what the later steps explain.
+#   - Receipts itself is installed from an exact commit; every action is pinned.
+
+name: receipts-pr
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: receipts-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true # a newer push replaces the older run
+
+env:
+  RECEIPTS_SOURCE: git+https://github.com/Sriram-a123/receipts@f1699cc9f8068b22c23a3e7dabba2af26452f9d5
+
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out the pull request with full history and the llhttp submodule, keeping no token
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          submodules: true
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.13"
+
+      - name: Install Receipts at a pinned commit
+        run: uv tool install "$RECEIPTS_SOURCE"
+
+      - name: Restore the newest record of the main code (step 1)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: record
+          key: receipts-record-${{ github.event.pull_request.base.sha }}
+          restore-keys: receipts-record-
+          fail-on-cache-miss: true
+
+      - name: Find what changed and choose the tests (steps 2 and 3)
+        run: receipts choose --record record --head HEAD --out receipts-out
+
+      - name: Install the test packages in the box (network on, no secrets)
+        run: receipts box install
+
+      - name: Run the chosen tests in the box (step 4, network off)
+        run: |
+          set +e
+          start=$(date +%s)
+          if [ -s receipts-out/pytest-args.txt ]; then
+            receipts box pytest -- --junitxml=receipts-out/chosen.xml @receipts-out/pytest-args.txt
+          else
+            receipts box pytest -- --junitxml=receipts-out/chosen.xml
+          fi
+          echo "chosen_exit_code=$?" >> receipts-out/timings.txt
+          echo "chosen_seconds=$(( $(date +%s) - start ))" >> receipts-out/timings.txt
+          if [ -f .coverage ]; then mv .coverage receipts-out/chosen.coverage; fi
+          cat receipts-out/timings.txt
+
+      - name: Trial period, run every test as well, to find misses (network off)
+        run: |
+          set +e
+          start=$(date +%s)
+          receipts box pytest -- --junitxml=receipts-out/full.xml
+          echo "full_exit_code=$?" >> receipts-out/timings.txt
+          echo "full_seconds=$(( $(date +%s) - start ))" >> receipts-out/timings.txt
+          rm -f .coverage
+          cat receipts-out/timings.txt
+
+      - name: Keep the run's files for the later steps
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: receipts-run
+          path: receipts-out/
+          include-hidden-files: true
+          if-no-files-found: warn

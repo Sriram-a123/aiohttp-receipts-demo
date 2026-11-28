@@ -44,7 +44,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  RECEIPTS_SOURCE: git+https://github.com/Sriram-a123/receipts@ea48c22d6553bd3b014ca201da00a701f227f675
+  RECEIPTS_SOURCE: git+https://github.com/Sriram-a123/receipts@f1699cc9f8068b22c23a3e7dabba2af26452f9d5
 
 jobs:
   record:
