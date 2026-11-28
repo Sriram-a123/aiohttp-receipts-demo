@@ -1,4 +1,4 @@
-# Receipts' run job: steps 2, 3 and 4 on every pull request (no AI, no secrets).
+# Receipts' run job: steps 2 to 5 on every pull request (no AI, no secrets).
 #
 # WHAT this does
 #   1. Restores the newest record of the main code (step 1's test map and
@@ -7,10 +7,12 @@
 #      tests to run, each with its reason (steps 2 and 3).
 #   3. Runs the chosen tests inside the sealed box, with coverage per test
 #      (step 4), and times the run.
-#   4. TRIAL PERIOD: then runs every test, so that a test Receipts left out but
+#   4. `receipts investigate`: for each failed chosen test, the experiments and
+#      the verdict of step 5's first half.
+#   5. TRIAL PERIOD: then runs every test, so that a test Receipts left out but
 #      that the change broke (a miss) can be found. Nothing is skipped for the
 #      project while it is in its trial period.
-#   5. Keeps everything as the run's artifact "receipts-run", which the later
+#   6. Keeps everything as the run's artifact "receipts-run", which the later
 #      steps and the posting job read.
 #
 # WHY this particular way
@@ -39,7 +41,7 @@ concurrency:
   cancel-in-progress: true # a newer push replaces the older run
 
 env:
-  RECEIPTS_SOURCE: git+https://github.com/Sriram-a123/receipts@f1699cc9f8068b22c23a3e7dabba2af26452f9d5
+  RECEIPTS_SOURCE: git+https://github.com/Sriram-a123/receipts@e60c38e121b60362bd9e241513cd3bd6d4ee04f3
 
 jobs:
   run:
@@ -88,6 +90,12 @@ jobs:
           echo "chosen_seconds=$(( $(date +%s) - start ))" >> receipts-out/timings.txt
           if [ -f .coverage ]; then mv .coverage receipts-out/chosen.coverage; fi
           cat receipts-out/timings.txt
+
+      - name: Investigate each failed test (step 5, first half, no AI)
+        # Only when a chosen test failed: reruns alone (3 on the new code, 2 on the old
+        # code, each in a fresh box), the changed-line check, the history, the verdict.
+        # The old code is set up next to the new code only when it is needed.
+        run: receipts investigate --run-dir receipts-out --record record
 
       - name: Trial period, run every test as well, to find misses (network off)
         run: |
