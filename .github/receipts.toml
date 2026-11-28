@@ -32,3 +32,18 @@ pytest_args = ["-m", "not dev_mode and not autobahn"]
 # Pure-Python mode: aiohttp's C speed-ups are not compiled. One configuration
 # keeps the first version simple (the design's "one target configuration").
 AIOHTTP_NO_EXTENSIONS = "Y"
+
+[notes]
+# aiohttp's own rules for release notes (page 02, step 8.1: learned once when Receipts
+# is set up, and written here for a person to correct). Taken from [tool.towncrier] in
+# pyproject.toml and from CHANGES/README.rst on 28 Nov 2026.
+folder = "CHANGES/"
+filename = "{issue}.{type}.rst"
+types = ["bugfix", "feature", "deprecation", "breaking", "doc", "packaging", "contrib", "misc"]
+# Types meant for contributors rather than users of aiohttp.
+contributor_types = ["doc", "contrib", "misc"]
+# CHANGES/README.rst: "Use the past tense"; written for end users; towncrier adds the
+# issue and pull request references itself, so the text must not contain them.
+tense = "past"
+audience = "users"
+numbers_in_text = false
