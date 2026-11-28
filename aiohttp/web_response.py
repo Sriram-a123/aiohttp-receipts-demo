@@ -277,7 +277,7 @@ class StreamResponse(
                     ),
                     stacklevel=2,
                 )
-            if value.microsecond:
+            if value.microsecond != 0:
                 value = value.replace(microsecond=0) + datetime.timedelta(seconds=1)
             self._headers[hdrs.LAST_MODIFIED] = time.strftime(
                 "%a, %d %b %Y %H:%M:%S GMT", value.utctimetuple()
