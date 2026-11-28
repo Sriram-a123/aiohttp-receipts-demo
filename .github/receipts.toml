@@ -1,0 +1,34 @@
+# Receipts settings for this project (the copy of aiohttp).
+#
+# This is the one file a project adds to use Receipts. It says only what is
+# special about the project; Receipts' own rules (the sealed box, the steps)
+# live in Receipts' code: https://github.com/Sriram-a123/receipts
+#
+# The values below make Receipts' box run aiohttp's tests the way aiohttp's
+# own CI does (its "Test (3.13, Y, ubuntu)" job), which the box checks of
+# 28 Nov 2026 compared test by test.
+
+# The package's own folder. The test map covers functions in this folder;
+# a change elsewhere (tests, docs, settings) is handled by fixed rules.
+package_prefix = "aiohttp/"
+
+[box]
+# uv's official image with Python 3.13 (tag python3.13-bookworm-slim on
+# 28 Nov 2026), pinned by digest so it can never change under us.
+image = "ghcr.io/astral-sh/uv@sha256:531f855bda2c73cd6ef67d56b733b357cea384185b3022bd09f05e002cd144ca"
+
+# aiohttp's own test packages, at the exact versions aiohttp pins, then
+# aiohttp itself in editable mode (the same two commands as aiohttp's CI).
+install = [
+  "uv pip install -r requirements/test.in -c requirements/test.txt",
+  "uv pip install -e .",
+]
+
+# The same test filter as aiohttp's CI test job. aiohttp's pytest.ini already
+# records coverage per test (--cov-context=test), which step 1 needs.
+pytest_args = ["-m", "not dev_mode and not autobahn"]
+
+[box.env]
+# Pure-Python mode: aiohttp's C speed-ups are not compiled. One configuration
+# keeps the first version simple (the design's "one target configuration").
+AIOHTTP_NO_EXTENSIONS = "Y"
