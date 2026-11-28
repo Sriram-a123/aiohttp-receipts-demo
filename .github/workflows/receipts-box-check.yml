@@ -20,15 +20,26 @@
 #     (it has to download them), the second runs the tests with
 #     "--network none", so no test and no pull-request code can reach the
 #     internet. aiohttp's own CI also blocks the internet for its tests.
-#   - The packages go into /work/.venv, inside the checked-out folder, so the
+#   - The packages go into .venv, inside the checked-out folder, so the
 #     second container sees what the first one installed.
 #   - Same settings as aiohttp's own test job: pure-Python mode
 #     (AIOHTTP_NO_EXTENSIONS=Y), Python 3.13, and the same pytest marker
 #     filter "-m 'not dev_mode and not autobahn'".
+#   - Both containers run as the runner's own normal user, not as root, with
+#     the code at the same path as on the runner and HOME set to the runner's
+#     home folder, as in aiohttp's own CI. Why: the second box check (run
+#     46150727347) ran as root and differed from aiohttp's result in 4 tests:
+#     3 tests that lock a file and expect "permission denied" failed, because
+#     root can read any file; and test_static_route_user_home was skipped,
+#     because it only runs when the code sits inside the user's home folder.
+#     Not running as root is also safer for a box that runs other people's code.
+#   - The tools' cache goes to /tmp inside the container (UV_CACHE_DIR),
+#     because the home folder seen inside the container is not writable.
 #   - No secrets are passed in, the checkout keeps no GitHub token, and the
 #     job can only read the repository.
-#   - The image is named by tag for this first run; the run records its exact
-#     digest so that the next change pins it by digest.
+#   - The image is pinned by its exact digest, recorded by run 46150727347
+#     (tag python3.13-bookworm-slim on 28 Nov 2026), so it cannot change
+#     under us.
 #
 # EXAMPLE of reading the result
 #   Download the "box-check" artifact, open junit.xml, and compare its totals
@@ -43,7 +54,8 @@ permissions:
   contents: read
 
 env:
-  BOX_IMAGE: ghcr.io/astral-sh/uv:python3.13-bookworm-slim
+  # ghcr.io/astral-sh/uv:python3.13-bookworm-slim, pinned by digest on 28 Nov 2026.
+  BOX_IMAGE: ghcr.io/astral-sh/uv@sha256:531f855bda2c73cd6ef67d56b733b357cea384185b3022bd09f05e002cd144ca
 
 jobs:
   full-run:
@@ -72,26 +84,31 @@ jobs:
 
       - name: Install the test dependencies (network on, no secrets)
         run: |
-          docker run --rm -v "$PWD:/work" -w /work \
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$PWD:$PWD" -w "$PWD" -e HOME="$HOME" -e UV_CACHE_DIR=/tmp/uv-cache \
             -e AIOHTTP_NO_EXTENSIONS=Y -e UV_LINK_MODE=copy \
             "$BOX_IMAGE" bash -c '
-              uv venv /work/.venv &&
-              . /work/.venv/bin/activate &&
+              uv venv .venv &&
+              . .venv/bin/activate &&
               uv pip install -r requirements/test.in -c requirements/test.txt &&
               uv pip install -e .'
 
       - name: Run every test in the box (network off)
-        # The job must still save its files when tests fail, so a failing
-        # suite does not stop the next step; the totals are read from junit.xml.
-        continue-on-error: true
+        # The step fails when any test fails, so the run's own result is honest.
+        # The duration is written either way, and the next step saves the files
+        # even after a failure ("if: always()").
         run: |
           start=$(date +%s)
-          docker run --rm --network none -v "$PWD:/work" -w /work \
+          set +e
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -v "$PWD:$PWD" -w "$PWD" -e HOME="$HOME" \
             -e AIOHTTP_NO_EXTENSIONS=Y \
             "$BOX_IMAGE" bash -c '
-              . /work/.venv/bin/activate &&
+              . .venv/bin/activate &&
               pytest --junitxml=junit.xml -m "not dev_mode and not autobahn"'
+          status=$?
           echo "seconds=$(( $(date +%s) - start ))" | tee duration.txt
+          exit $status
 
       - name: Save the results
         if: always()
