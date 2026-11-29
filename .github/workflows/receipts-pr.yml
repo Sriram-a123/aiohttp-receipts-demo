@@ -1,46 +1,29 @@
-# Receipts' run job: steps 2 to 5 on every pull request (no AI, no secrets).
+# Receipts' checks without AI: steps 2 to 6 on every pull request (no AI, no secrets). The fast signal.
 #
 # WHAT this does
-#   1. Restores the newest record of the main code (step 1's test map and
-#      history), saved in GitHub's cache by receipts-record.yml.
-#   2. `receipts choose`: finds what the pull request changed and chooses the
-#      tests to run, each with its reason (steps 2 and 3).
-#   3. Runs the chosen tests inside the sealed box, with coverage per test
-#      (step 4), and times the run.
-#   4. `receipts investigate`: for each failed chosen test, the experiments and
-#      the verdict of step 5's first half.
-#   4b. `receipts measure`: step 6, no AI: the pull request's own tests on the old
-#      and the new code, then small bugs planted in the changed lines, each run
-#      against the tests that ran its line; writes the gaps and the grade.
-#   5. TRIAL PERIOD: then runs every test, so that a test Receipts left out but
-#      that the change broke (a miss) can be found. Nothing is skipped for the
-#      project while it is in its trial period.
-#   6. `receipts misses`: confirms each left-out test that failed in the full run
-#      (fails again on the new code, passes on the old) as a miss (step 10).
-#   7. Keeps everything as the run's artifact "receipts-run", which the later
-#      steps and the posting job read.
-#
-# The AI job ("think"): steps 5.4, 7 and 8, after the run job.
-#   SWITCHED OFF unless the repository variable RECEIPTS_AI is set:
-#     "dry" runs the job with no AI call at all (each AI step says "not run");
-#     "on"  allows real calls, with the CLAUDE_CODE_OAUTH_TOKEN secret.
-#   It runs only for authors who can already write to the repository, and only
-#   for pull requests from this repository itself (never from a fork). The
-#   secret is passed to the one step that needs it; the pull request's code
-#   still runs only inside the box, which never receives it; and this job can
-#   only read on GitHub. The settings and the note tool come from the main code.
+#   1. Restores the newest record of the main code (step 1's test map and history).
+#   2. `receipts start`: whether Receipts runs on this pull request, by the project's
+#      [start] settings (a label, drafts, outside contributors, folders). If not, it
+#      says why and every later step is skipped.
+#   3. `receipts fingerprint`: if an earlier push had exactly the same code (only files
+#      no test reads changed), its results are reused instead of run again.
+#   4. `receipts choose`: what changed, and the tests to run with their reasons (2, 3).
+#   5. Runs the chosen tests in the sealed box (step 4), keeping the verbose log: the
+#      order the tests ran in, lane by lane, for step 5's order check.
+#   6. `receipts investigate`: the experiments and verdict for each failure (step 5).
+#   7. `receipts measure`: planted bugs in the changed lines (step 6).
+#   8. TRIAL PERIOD: every test runs as well, and `receipts misses` confirms each
+#      left-out test that failed as a miss, or not (step 10).
+#   9. Keeps everything as the artifact "receipts-run". When this workflow ends, the
+#      publisher posts the comment and the mark; the AI job (receipts-ai.yml) waits
+#      for this run and adds its parts later.
 #
 # WHY this particular way
-#   - This job runs the pull request's code, so it holds no secrets, its token
-#     can only read, the checkout keeps no token, and all of the pull
-#     request's code runs inside the box (no network while tests run).
-#   - The cache of the main branch is readable from pull-request runs, so the
-#     record is found by its key without any extra permission. The record of
-#     the pull request's own base commit is tried first, then the newest one.
-#   - The full history is checked out (fetch-depth 0), because step 2 compares
-#     the pull request with the commit the record was made from, which may be
-#     older than the pull request's own starting point.
-#   - Test failures do not stop the job: they are what the later steps explain.
+#   - This job runs the pull request's code, so it holds no secrets, its token can
+#     only read, the checkout keeps no token, and the pull request's code runs only
+#     inside the box (no network while tests run).
+#   - An error inside Receipts never fails the job where it can be avoided: a step
+#     that cannot finish leaves its part out, and the comment says so.
 #   - Receipts itself is installed from an exact commit; every action is pinned.
 
 name: receipts-pr
@@ -56,7 +39,7 @@ concurrency:
   cancel-in-progress: true # a newer push replaces the older run
 
 env:
-  RECEIPTS_SOURCE: git+https://github.com/Sriram-a123/receipts@a1832721f4f76c482b900a6df9ec9824eb93ac86
+  RECEIPTS_SOURCE: git+https://github.com/Sriram-a123/receipts@eec6e1d553e5e0323a5cc1e524ad4718b2deb8b1
 
 jobs:
   run:
@@ -84,22 +67,43 @@ jobs:
           path: record
           key: receipts-record-${{ github.event.pull_request.base.sha }}
           restore-keys: receipts-record-
-          fail-on-cache-miss: true
+
+      - name: Does Receipts run on this pull request? (the project's [start] settings)
+        id: gate
+        run: receipts start --event "$GITHUB_EVENT_PATH" --out receipts-out --github-output "$GITHUB_OUTPUT"
+
+      - name: The fingerprint of everything that can change the results
+        id: print
+        if: steps.gate.outputs.run == 'true'
+        run: receipts fingerprint --record record --salt "$RECEIPTS_SOURCE" --github-output "$GITHUB_OUTPUT"
+
+      - name: Reuse the results of an earlier push with the same code, if there is one
+        id: reuse
+        if: steps.gate.outputs.run == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: receipts-out
+          key: receipts-result-${{ steps.print.outputs.fingerprint }}
 
       - name: Find what changed and choose the tests (steps 2 and 3)
+        id: choose
+        if: steps.gate.outputs.run == 'true' && steps.reuse.outputs.cache-hit != 'true'
         run: receipts choose --record record --head HEAD --out receipts-out
 
       - name: Install the test packages in the box (network on, no secrets)
+        if: steps.choose.outcome == 'success'
         run: receipts box install
 
       - name: List the installed packages (compared with the record's in step 5)
+        if: steps.choose.outcome == 'success'
         run: receipts box freeze --out receipts-out/packages.txt
 
       - name: Run the chosen tests in the box (step 4, network off)
+        if: steps.choose.outcome == 'success'
         run: |
           set +e
           start=$(date +%s)
-          # -v prints each test's result with its worker ("[gw3] PASSED ..."): that is the order of step 4.4,
+          # -v prints each test's result with its worker ("[gw3] PASSED ..."): the order of step 4.4,
           # kept in chosen-log.txt for step 5's order check.
           if [ -s receipts-out/pytest-args.txt ]; then
             receipts box pytest -- -v --junitxml=receipts-out/chosen.xml @receipts-out/pytest-args.txt \
@@ -110,26 +114,22 @@ jobs:
           echo "chosen_exit_code=${PIPESTATUS[0]}" >> receipts-out/timings.txt
           echo "chosen_seconds=$(( $(date +%s) - start ))" >> receipts-out/timings.txt
           if [ -f .coverage ]; then mv .coverage receipts-out/chosen.coverage; fi
-          cat receipts-out/timings.txt
 
-      - name: Investigate each failed test (step 5, first half, no AI)
-        # Only when a chosen test failed: reruns alone (3 on the new code, 2 on the old
-        # code, each in a fresh box), the changed-line check, the history, the verdict.
-        # The old code is set up next to the new code only when it is needed.
+      - name: Investigate each failed test (step 5, no AI)
+        if: steps.choose.outcome == 'success'
         run: receipts investigate --run-dir receipts-out --record record
 
       - name: Measure how well the change is tested (step 6, planted bugs, no AI)
-        # Files are changed one planted bug at a time and always put back; the trial run below
-        # then runs on the pull request's own code again.
-        # An error here never fails the job (page 02: an error inside Receipts never turns a pull request
-        # red); and if any planted bug were somehow left in a file, git puts the file back.
+        if: steps.choose.outcome == 'success'
+        # Files are changed one planted bug at a time and always put back; if one were somehow left in a
+        # file, git puts the file back. An error here never fails the job.
         run: |
           receipts measure --run-dir receipts-out || echo "step 6 could not finish; the comment will not grade"
           if ! git diff --quiet; then echo "putting back files step 6 left changed"; git checkout -- .; fi
 
       - name: Trial period, run every test as well, to find misses (network off)
-        # When step 3 already chose every test, the chosen run WAS the full run: it is reused
-        # instead of run twice (the first comments on the copy showed the repeat costs ~3 minutes).
+        if: steps.choose.outcome == 'success'
+        # When step 3 already chose every test, the chosen run WAS the full run: it is reused.
         run: |
           set +e
           if grep -q '"everything": true' receipts-out/choice.json; then
@@ -143,87 +143,23 @@ jobs:
           echo "full_exit_code=$?" >> receipts-out/timings.txt
           echo "full_seconds=$(( $(date +%s) - start ))" >> receipts-out/timings.txt
           rm -f .coverage
-          cat receipts-out/timings.txt
 
       - name: Count misses (step 10, trial period)
-        # Every left-out test that failed in the full run is rerun on the new code and run on
-        # the old code; only one that fails again AND passes on the old code is a miss.
+        if: steps.choose.outcome == 'success'
         run: receipts misses --run-dir receipts-out
 
-      - name: Keep the run's files for the later steps
+      - name: Keep these results for a later push with the same code
+        if: steps.choose.outcome == 'success' && hashFiles('receipts-out/chosen.xml') != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: receipts-out
+          key: receipts-result-${{ steps.print.outputs.fingerprint }}
+
+      - name: Keep the run's files for the AI job and the publisher
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: receipts-run
           path: receipts-out/
           include-hidden-files: true
-          if-no-files-found: warn
-
-  think:
-    needs: run
-    if: >-
-      (vars.RECEIPTS_AI == 'dry' || vars.RECEIPTS_AI == 'on') &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    permissions:
-      contents: read
-      issues: read
-      pull-requests: read
-    steps:
-      - name: Check out the pull request with full history and the llhttp submodule, keeping no token
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          submodules: true
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          python-version: "3.13"
-
-      - name: Install Receipts at a pinned commit (with the AI and step 6 parts)
-        run: uv tool install "receipts[ai,measure] @ $RECEIPTS_SOURCE"
-
-      - name: Download the run job's files (as data)
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: receipts-run
-          path: receipts-run
-
-      - name: Restore the newest record of the main code (the test map, for step 7)
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: record
-          key: receipts-record-${{ github.event.pull_request.base.sha }}
-          restore-keys: receipts-record-
-
-      - name: Restore the day's AI spend (kept by the publisher; this job only reads it)
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: memory
-          key: receipts-memory-${{ github.run_id }}
-          restore-keys: receipts-memory-
-
-      - name: The AI steps (5.4, 7 and 8), run by the flow
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RECEIPTS_AI: ${{ vars.RECEIPTS_AI }}
-          # Only when real calls are switched on; the box never receives it.
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ vars.RECEIPTS_AI == 'on' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
-        run: |
-          real=""
-          if [ "$RECEIPTS_AI" = "on" ]; then real="--real-calls"; fi
-          receipts think --run-dir receipts-run --record record --old-code .receipts-old-code \
-            --event "$GITHUB_EVENT_PATH" --repo "$GITHUB_REPOSITORY" --out receipts-think \
-            --spend-file memory/spend.json $real
-
-      - name: Keep the AI job's result for the publisher
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: receipts-think
-          path: receipts-think/
           if-no-files-found: warn

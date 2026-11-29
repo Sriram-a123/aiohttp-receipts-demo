@@ -45,7 +45,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  RECEIPTS_SOURCE: git+https://github.com/Sriram-a123/receipts@a1832721f4f76c482b900a6df9ec9824eb93ac86
+  RECEIPTS_SOURCE: git+https://github.com/Sriram-a123/receipts@eec6e1d553e5e0323a5cc1e524ad4718b2deb8b1
 
 jobs:
   record:
@@ -73,8 +73,10 @@ jobs:
         id: tests
         run: |
           set +e
+          start=$(date +%s)
           receipts box pytest -- --junitxml=junit.xml
           echo "exit_code=$?" | tee -a "$GITHUB_OUTPUT"
+          echo "seconds=$(( $(date +%s) - start ))" | tee -a "$GITHUB_OUTPUT"
 
       - name: List the installed packages
         run: receipts box freeze --out packages.txt
@@ -88,11 +90,11 @@ jobs:
 
       - name: Build the record (test map, history, packages, record of misses)
         run: |
-          receipts record --coverage .coverage --junit junit.xml --root . \
-            --package-prefix aiohttp/ --commit "$GITHUB_SHA" \
+          receipts record --coverage .coverage --junit junit.xml --root . --commit "$GITHUB_SHA" \
+            --seconds "${{ steps.tests.outputs.seconds }}" \
             --history-in record/history.json --packages packages.txt --out record-new
           receipts ledger --previous record --out record-new --junit junit.xml \
-            --commit "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY"
+            --commit "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" --checkout .
           rm -rf record && mv record-new record
         env:
           GH_TOKEN: ${{ github.token }}
