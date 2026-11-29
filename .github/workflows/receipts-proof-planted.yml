@@ -15,13 +15,13 @@ permissions:
   contents: read
 
 env:
-  RECEIPTS_SOURCE: git+https://github.com/Sriram-a123/receipts@c9d92ae22ddfa7c53ac8e33acceec49932d2cbe7
+  RECEIPTS_SOURCE: git+https://github.com/Sriram-a123/receipts@b13422b062633f04e4199b09f748fb9ffdf4573b
   RECEIPTS_COMMIT: b7dddcb66243e374fc3ecdb58e08b6d5ea409b59
 
 jobs:
   planted:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 360 # GitHub's own maximum for one job: 200 bugs took longer than 111 minutes
     steps:
       - name: Check out the main code and the llhttp submodule, keeping no token
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
