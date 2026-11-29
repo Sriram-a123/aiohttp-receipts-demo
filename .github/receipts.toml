@@ -12,6 +12,18 @@
 # a change elsewhere (tests, docs, settings) is handled by fixed rules.
 package_prefix = "aiohttp/"
 
+# Proposed by `receipts setup` from aiohttp's own files (29 Nov 2026), unchanged.
+# A change to one of these means every test runs: what the box's install reads (the
+# test requirements and every file they include), what pip reads to install aiohttp,
+# pytest's settings, the coverage settings pytest uses, and Receipts' own settings.
+run_everything = [".github/receipts.toml", "pyproject.toml", "pytest.ini", "requirements/base.in",
+  "requirements/runtime-deps.in", "requirements/test-common-base.in", "requirements/test-common.in",
+  "requirements/test.in", "requirements/test.txt", "setup.cfg", "setup.py", ".coveragerc.toml"]
+# A change to one of these means no test runs: no test reads them ("/" at the start:
+# top-level files only). Anything on neither list, outside the package and the tests,
+# means every test runs.
+no_tests_read = ["docs/", "CHANGES/", ".github/", "/*.md", "/*.rst", "/*.txt"]
+
 [box]
 # uv's official image with Python 3.13 (tag python3.13-bookworm-slim on
 # 28 Nov 2026), pinned by digest so it can never change under us.
