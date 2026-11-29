@@ -16,7 +16,7 @@ permissions:
 
 env:
   RECEIPTS_SOURCE: git+https://github.com/Sriram-a123/receipts@b13422b062633f04e4199b09f748fb9ffdf4573b
-  RECEIPTS_COMMIT: b7dddcb66243e374fc3ecdb58e08b6d5ea409b59
+  RECEIPTS_COMMIT: b13422b062633f04e4199b09f748fb9ffdf4573b # the same commit as RECEIPTS_SOURCE
 
 jobs:
   planted:
