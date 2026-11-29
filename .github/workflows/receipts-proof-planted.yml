@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 env:
-  RECEIPTS_SOURCE: git+https://github.com/Sriram-a123/receipts@b7dddcb66243e374fc3ecdb58e08b6d5ea409b59
+  RECEIPTS_SOURCE: git+https://github.com/Sriram-a123/receipts@709b9440a06971690b89e3f5db8497dc792cc7af
   RECEIPTS_COMMIT: b7dddcb66243e374fc3ecdb58e08b6d5ea409b59
 
 jobs:

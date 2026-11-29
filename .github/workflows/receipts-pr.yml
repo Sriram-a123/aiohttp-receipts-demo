@@ -30,16 +30,22 @@ name: receipts-pr
 
 on:
   pull_request:
+    # Pushes, and the two events that only touch the pull request's record: a label added (the [start]
+    # label starts Receipts) and a draft marked ready (when drafts are not checked). `receipts start`
+    # decides whether each one starts anything.
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
 
 permissions:
   contents: read
 
 concurrency:
-  group: receipts-pr-${{ github.event.pull_request.number }}
-  cancel-in-progress: true # a newer push replaces the older run
+  # A newer push replaces the older run of the same pull request. A label or "ready" never cancels a
+  # run: those events have their own group.
+  group: receipts-pr-${{ github.event.pull_request.number }}-${{ contains(fromJSON('["labeled", "ready_for_review"]'), github.event.action) && github.event.action || 'push' }}
+  cancel-in-progress: true
 
 env:
-  RECEIPTS_SOURCE: git+https://github.com/Sriram-a123/receipts@eec6e1d553e5e0323a5cc1e524ad4718b2deb8b1
+  RECEIPTS_SOURCE: git+https://github.com/Sriram-a123/receipts@709b9440a06971690b89e3f5db8497dc792cc7af
 
 jobs:
   run:
@@ -88,7 +94,11 @@ jobs:
       - name: Find what changed and choose the tests (steps 2 and 3)
         id: choose
         if: steps.gate.outputs.run == 'true' && steps.reuse.outputs.cache-hit != 'true'
-        run: receipts choose --record record --head HEAD --out receipts-out
+        # The checkout is GitHub's trial merge of the pull request into the main code (refs/pull/N/merge,
+        # the default for pull requests), so its first parent, HEAD^1, is the old code: the main code just
+        # before the pull request's change. The pull request is judged against that, never against the
+        # older commit the test map was made on.
+        run: receipts choose --record record --base HEAD^1 --head HEAD --out receipts-out
 
       - name: Install the test packages in the box (network on, no secrets)
         if: steps.choose.outcome == 'success'
