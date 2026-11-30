@@ -266,6 +266,12 @@ class StreamResponse(
             self._headers[hdrs.LAST_MODIFIED] = time.strftime(
                 "%a, %d %b %Y %H:%M:%S GMT", time.gmtime(math.ceil(value))
             )
+        elif isinstance(value, datetime.date):
+            # A plain date, with no time of day, means midnight UTC on that day.
+            seconds = (value - datetime.date(1970, 1, 1)).days * 86400
+            self._headers[hdrs.LAST_MODIFIED] = time.strftime(
+                "%a, %d %b %Y %H:%M:%S GMT", time.gmtime(seconds)
+            )
         elif isinstance(value, datetime.datetime):
             if value.utcoffset() is None:
                 warnings.warn(
