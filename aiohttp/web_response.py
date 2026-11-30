@@ -257,7 +257,7 @@ class StreamResponse(
 
     @last_modified.setter
     def last_modified(
-        self, value: int | float | datetime.datetime | str | None
+        self, value: int | float | datetime.datetime | datetime.date | str | None
     ) -> None:
         if value is None:
             # No value: remove the header entirely.
@@ -281,6 +281,12 @@ class StreamResponse(
                 value = value.replace(microsecond=0) + datetime.timedelta(seconds=1)
             self._headers[hdrs.LAST_MODIFIED] = time.strftime(
                 "%a, %d %b %Y %H:%M:%S GMT", value.utctimetuple()
+            )
+        elif isinstance(value, datetime.date):
+            # A plain date, with no time of day, means midnight UTC on that day.
+            seconds = (value - datetime.date(1970, 1, 1)).days * 86400
+            self._headers[hdrs.LAST_MODIFIED] = time.strftime(
+                "%a, %d %b %Y %H:%M:%S GMT", time.gmtime(seconds)
             )
         elif isinstance(value, str):
             self._headers[hdrs.LAST_MODIFIED] = value
