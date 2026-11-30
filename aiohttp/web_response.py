@@ -259,6 +259,12 @@ class StreamResponse(
     def last_modified(
         self, value: int | float | datetime.datetime | str | None
     ) -> None:
+        if isinstance(value, (int, float)):
+            # A number is seconds since 1970, rounded up to a whole second.
+            # As a UTC datetime, the datetime branch below formats it too.
+            value = datetime.datetime.fromtimestamp(
+                math.ceil(value), tz=datetime.timezone.utc
+            )
         if value is None:
             # No value: remove the header entirely.
             self._headers.pop(hdrs.LAST_MODIFIED, None)
